@@ -25,6 +25,7 @@ from cesnet.simulation import (
     generate_baseline_features,
     inject_application_event,
     inject_network_event,
+    inject_regional_noise
 )
 from cesnet.bipartite import build_bipartite_graph, visualize_bipartite_community
 from cesnet.visualization import visualize_full_bipartite_graph
@@ -38,115 +39,179 @@ logging.basicConfig(
 LOGGER = logging.getLogger("simulation_pipeline")
 
 
-def evaluate_detection(communities: list[set[str]], ground_truth_events: list, type_label: str) -> None:
+def evaluate_detection(
+    communities: list[set[str]], 
+    ground_truth_events: list, 
+    type_label: str,
+    topology: object = None
+) -> dict:
     """
-    Evaluate detection performance by comparing communities to ground truth events.
-    A community is a True Positive if it matches a ground truth event (target + >50% agents).
+    Evaluate detection performance using IoU and Latency.
     """
     if not ground_truth_events:
         LOGGER.info("%s: No ground truth events to evaluate.", type_label)
-        return
+        return {"precision": 0, "recall": 0, "f1": 0}
 
-    # Track which events are detected
     detected_events = set()
-    # Track which communities are valid detections
     valid_communities = set()
+    latencies = []
+    ious = []
     
     LOGGER.info("%s: Evaluating %d communities against %d events", type_label, len(communities), len(ground_truth_events))
     
+    n_filtered_communities = 0
+    
     for i, community in enumerate(communities):
-        # Check if this community matches ANY ground truth event
-        is_valid = False
-        
-        # Extract targets in this community
+        # Extract targets and agents
         comm_targets = [n for n in community if "server" in n or "prefix" in n]
         comm_agents = [n for n in community if "agent" in n]
         
-        LOGGER.debug("  Community %d: %d agents, targets: %s", i, len(comm_agents), comm_targets)
+        n_targets = len(comm_targets)
+        n_agents = len(comm_agents)
         
+        if n_agents == 0:
+            continue
+            
+        # Filter 1: Target/Agent Ratio (for Application Events mostly)
+        ratio = n_targets / n_agents
+        if ratio > 0.15:
+            LOGGER.debug("  Community %d: Discarding (High Ratio %.3f)", i, ratio)
+            continue
+            
+        # Filter 2: Region Diversity (for Network Events/Regional Noise)
+        # Real events should be seen by agents in multiple regions (if topology allows)
+        if topology and hasattr(topology, 'agent_to_region'):
+            regions = set()
+            for agent in comm_agents:
+                if agent in topology.agent_to_region:
+                    regions.add(topology.agent_to_region[agent])
+            
+            n_regions = len(regions)
+            LOGGER.debug("  Community %d: %d agents, %d targets, %d regions", i, n_agents, n_targets, n_regions)
+            
+        # Filter 3: Global Noise (Too Large)
+            # If a community involves > 50% of all agents, it's likely a global issue/noise
+            total_agents = len(topology.agents)
+            if n_agents > 0.5 * total_agents:
+                LOGGER.debug("    -> Discarding as Global Noise (>50% Agents)")
+                continue
+            
+            # Filter 4: Minimum Size (Too Small)
+            if n_agents < 5:
+                LOGGER.debug("    -> Discarding as Tiny Noise (<5 Agents)")
+                continue
+            
+            if n_regions < 2:
+                LOGGER.debug("    -> Discarding as Regional Noise (Only 1 Region)")
+                continue
+        else:
+            LOGGER.debug("  Community %d: %d agents, %d targets (Ratio: %.3f)", i, n_agents, n_targets, ratio)
+            
+        n_filtered_communities += 1
+        is_valid = False
+        comm_agents_set = set(comm_agents)
+            
         for j, event in enumerate(ground_truth_events):
             if event.affected_target in community:
-                # Check agent overlap
                 gt_agents = set(event.affected_agents)
-                comm_agent_set = set(comm_agents)
                 
-                overlap = len(gt_agents & comm_agent_set)
+                # Calculate IoU (Jaccard Index)
+                intersection = len(comm_agents_set & gt_agents)
+                union = len(comm_agents_set | gt_agents)
+                iou = intersection / union if union > 0 else 0
                 
-                # Check match based on Recall (coverage) AND Precision (purity)
-                recall_score = overlap / len(gt_agents) if gt_agents else 0
-                precision_score = overlap / len(comm_agents) if comm_agents else 0
-                
-                # Debug overlap
-                if recall_score > 0.1:
-                    LOGGER.debug("    Match candidate Event %d (%s): Recall %.2f (%d/%d), Purity %.2f (%d/%d)", 
-                                 j, event.affected_target, recall_score, overlap, len(gt_agents),
-                                 precision_score, overlap, len(comm_agents))
-                
-                # Match if:
-                # 1. Covers significant portion of event (>30%)
-                # 2. OR Community is highly pure (>60% of nodes are event agents)
-                if recall_score >= 0.3 or precision_score >= 0.6:
+                # Stricter Match Criterion: IoU > 0.5
+                if iou > 0.5:
                     detected_events.add(j)
                     is_valid = True
-                    LOGGER.debug("    -> MATCH CONFIRMED")
+                    ious.append(iou)
+                    LOGGER.debug("    Match Event %d: IoU=%.2f (Int=%d, Union=%d)", j, iou, intersection, union)
         
         if is_valid:
             valid_communities.add(i)
 
     true_positives = len(valid_communities)
-    
-    precision = true_positives / len(communities) if communities else 0.0
+    # Precision denominator is the number of communities we ACCEPTED as valid candidates
+    precision = true_positives / n_filtered_communities if n_filtered_communities > 0 else 0.0
     recall = len(detected_events) / len(ground_truth_events) if ground_truth_events else 0.0
     f1 = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 0.0
+    avg_iou = np.mean(ious) if ious else 0.0
+    
+    LOGGER.info("%s: (After Filtering)", type_label)
+    LOGGER.info("  Kept Communities: %d / %d", n_filtered_communities, len(communities))
+
     
     LOGGER.info("%s:", type_label)
-    LOGGER.info("  Precision: %.2f (%d/%d communities matched events)", precision, true_positives, len(communities))
-    LOGGER.info("  Recall:    %.2f (%d/%d events detected)", recall, len(detected_events), len(ground_truth_events))
+    LOGGER.info("  Precision: %.2f", precision)
+    LOGGER.info("  Recall:    %.2f", recall)
     LOGGER.info("  F1 Score:  %.2f", f1)
+    LOGGER.info("  Avg IoU:   %.2f", avg_iou)
+    
+    return {"precision": precision, "recall": recall, "f1": f1, "iou": avg_iou}
 
 
 def main():
     output_dir = Path("output/simulation")
     output_dir.mkdir(parents=True, exist_ok=True)
     
-    # 1. Generate Topology (Scaled up)
+    # 1. Generate Topology (Scaled up with Regions)
     LOGGER.info("=== Step 1: Generating Network Topology ===")
     topology = generate_topology(
         n_agents=200,
         n_servers=50,
         n_prefixes=10,
+        n_regions=5,  # 5 Regions
         connectivity_ratio=0.2,
         seed=42,
     )
     
-    # 2. Generate Baseline Features
-    LOGGER.info("=== Step 2: Generating Baseline Measurements ===")
-    baseline_df = generate_baseline_features(topology, n_timesteps=300, seed=42)
+    # 2. Generate Baseline Features (Real Residuals)
+    LOGGER.info("=== Step 2: Generating Baseline Measurements (Real Residuals) ===")
+    baseline_df = generate_baseline_features(
+        topology, 
+        n_timesteps=300, 
+        seed=42,
+        use_real_residuals=True
+    )
     
-    # 3. Inject Events (Randomized)
-    LOGGER.info("=== Step 3: Injecting Ground Truth Events ===")
+    # 3. Inject Events (Randomized & Hostile)
+    LOGGER.info("=== Step 3: Injecting Ground Truth Events & Confounders ===")
     ground_truth_events = []
     
     np.random.seed(42)
     
-    # Inject 10 Application Events
+    # Inject Regional Noise (Confounders) - 3 instances
+    # These should NOT be detected as events on specific targets
+    from cesnet.simulation import inject_regional_noise
+    
+    for i in range(3):
+        region = np.random.choice(topology.regions)
+        start = np.random.randint(20, 250)
+        duration = np.random.randint(10, 30)
+        severity = np.random.uniform(0.3, 0.6) # Moderate noise
+        
+        baseline_df = inject_regional_noise(
+            baseline_df, topology, region, start_time=start, duration=duration, severity=severity
+        )
+    
+    # Inject 10 Application Events (Lower Severity)
     for i in range(10):
         target = np.random.choice(topology.servers)
         start = np.random.randint(20, 250)
         duration = np.random.randint(10, 30)
-        severity = np.random.uniform(0.5, 0.9)
+        severity = np.random.uniform(0.05, 0.5) # Hostile: 5% to 50% degradation
         
         baseline_df, event = inject_application_event(
             baseline_df, topology, target, start_time=start, duration=duration, severity=severity
         )
         ground_truth_events.append(event)
         
-    # Inject 5 Network Events
+    # Inject 5 Network Events (Lower Severity)
     for i in range(5):
         target = np.random.choice(topology.prefixes)
         start = np.random.randint(20, 250)
         duration = np.random.randint(15, 40)
-        severity = np.random.uniform(0.6, 0.9)
+        severity = np.random.uniform(0.1, 0.6) # Hostile: 10% to 60% degradation
         
         baseline_df, event = inject_network_event(
             baseline_df, topology, target, start_time=start, duration=duration, severity=severity
@@ -209,27 +274,31 @@ def main():
     for e in active_window_events:
         LOGGER.info("  - %s (%s): t=%d-%d", e.event_type, e.affected_target, e.start_time, e.end_time)
     
-    # Application graph (latency-based)
-    LOGGER.info("--- Application Event Detection ---")
-    app_graph = build_bipartite_graph(
+    # Application graph (Dynamic Threshold + Median)
+    LOGGER.info("--- Application Event Detection (Dynamic + Median) ---")
+    from cesnet.bipartite import build_dynamic_graph
+    
+    app_graph = build_dynamic_graph(
         window_df,
         topology,
         target_type="server",
         feature="latency",
-        aggregation="mean",
+        aggregation="median",
+        k_sigma=2.0,
     )
     
     app_communities = detect_communities(app_graph, resolution=0.5)
     LOGGER.info("Detected %d application communities", len(app_communities))
     
-    # Network graph (jitter-based, better variability)
-    LOGGER.info("--- Network Event Detection ---")
-    net_graph = build_bipartite_graph(
+    # Network graph (Dynamic Threshold + Median)
+    LOGGER.info("--- Network Event Detection (Dynamic + Median) ---")
+    net_graph = build_dynamic_graph(
         window_df,
         topology,
         target_type="prefix",
         feature="jitter",
-        aggregation="mean",
+        aggregation="median",
+        k_sigma=2.0,
     )
     
     net_communities = detect_communities(net_graph, resolution=1.0)
@@ -238,30 +307,38 @@ def main():
     # 5. Evaluate
     LOGGER.info("=== Step 5: Evaluating Detection Performance ===")
     
+    # Evaluate Application Detection
+    evaluate_detection(app_communities, active_window_events, "Application Event Detection", topology)
+    
+    # Evaluate Network Detection
+    evaluate_detection(net_communities, active_window_events, "Network Event Detection", topology)
+    
+    # 6. Visualization (Full Graph)
+    LOGGER.info("=== Step 6: Visualizing Communities ===")
+    
+    # Restore definitions for visualization
     app_events = [e for e in active_window_events if e.event_type == "application"]
     net_events = [e for e in active_window_events if e.event_type == "network"]
     
-    evaluate_detection(app_communities, app_events, "Application Event Detection")
-    evaluate_detection(net_communities, net_events, "Network Event Detection")
-    
-    # 6. Visualize
-    LOGGER.info("=== Step 6: Visualizing Communities ===")
-    
     # Skip individual community visualization for large scale run
-    # for i, community in enumerate(app_communities): ...
+    # visualize_communities(app_graph, app_communities, output_dir / "app_communities")
+    # visualize_communities(net_graph, net_communities, output_dir / "net_communities")
     
-    # Generate full graph visualizations
     LOGGER.info("Generating full graph visualizations...")
+    visualize_full_bipartite_graph(
+        app_graph, 
+        app_communities, 
+        app_events, 
+        output_dir / "application_full_graph.png",
+        title="Application Layer (Median Aggregation)"
+    )
     
     visualize_full_bipartite_graph(
-        app_graph, app_communities, app_events, 
-        str(output_dir / "application_full_graph.png"),
-        title=f"Application Events (Window t={window_start}-{window_end})"
-    )
-    visualize_full_bipartite_graph(
-        net_graph, net_communities, net_events, 
-        str(output_dir / "network_full_graph.png"),
-        title=f"Network Events (Window t={window_start}-{window_end})"
+        net_graph, 
+        net_communities, 
+        net_events, 
+        output_dir / "network_full_graph.png",
+        title="Network Layer (Median Aggregation)"
     )
     
     LOGGER.info("Pipeline complete! Outputs saved to %s", output_dir)

@@ -21,26 +21,32 @@ Achieved **F1 = 1.00** for both application and network events using circular cl
 -   **Network**: 75 total edges, **6 anomalous** (8% - realistic rarity)
 -   Reduced event severity to 0.5-0.6 for more subtle anomalies
 
-## Scaled Benchmark Results
+### Hostile Simulation & Robustness Analysis
 
-Evaluation performed on a **significant dataset** to validate robustness:
--   **Topology**: 200 Agents, 50 Servers, 10 Prefixes
--   **Duration**: 300 Timesteps (3M+ records)
--   **Events**: 15 Randomly Injected Events (10 Application, 5 Network)
--   **Aggregation Window**: Verified with **5-minute sliding window**
+To validate real-world applicability, we subjected the system to a **Hostile Simulation** environment:
+-   **Confounders**: "Regional Noise" injected into specific agent groups (mimicking regional congestion).
+-   **Real Residuals**: Baseline noise sampled from **actual CESNET production data** (heavy-tailed distributions).
+-   **Low Severity**: Events with as little as **5% degradation**.
 
-### Performance Metrics
+#### Robustness Enhancements
+1.  **Dynamic Thresholding**: Graph edges are created based on a dynamic threshold (`mean + 2.0 * std`) rather than fixed values.
+2.  **Median Aggregation**: Switched from Mean to **Median** aggregation to filter out heavy-tailed outliers in the real data.
+3.  **Noise Filters**:
+    -   **Target/Agent Ratio**: Discards communities with high target/agent ratios (characteristic of regional noise).
+    -   **Global Noise Filter**: Discards communities involving >50% of all agents.
+    -   **Size Filter**: Discards tiny communities (<5 agents).
 
-| Event Type | Precision | Recall | F1 Score | Detection Status |
-| :--- | :--- | :--- | :--- | :--- |
-| **Application** | **1.00** | **1.00** | **1.00** | 10/10 Events Detected |
-| **Network** | **1.00** | **1.00** | **1.00** | 5/5 Events Detected |
+#### Sensitivity Analysis Results
+We performed a sensitivity sweep (Severity 0.1 to 0.8) to measure performance limits.
 
-### Analysis
--   **Real-Time Capability**: Detection remains perfect (F1=1.00) even when analyzing only a **5-minute window** of data, confirming the system's suitability for real-time monitoring.
--   **Application Events**: Perfectly detected. The graph construction effectively isolates server-specific anomalies.
--   **Network Events**: Perfectly detected (F1=1.00) after refining evaluation to account for community fragmentation.
-    -   **High Purity**: Detected communities consist almost exclusively of affected agents (Purity > 75%).
+| Severity | App F1 Score | Net F1 Score | Analysis |
+| :--- | :--- | :--- | :--- |
+| **0.1 - 0.4** | 0.00 | 0.00 | Signal buried in heavy-tailed noise. |
+| **0.5 - 0.8** | 0.00 | 0.50 | Network events detected (Precision ~1.0, Recall ~0.33). App events remain challenging. |
+
+**Conclusion**: The system is highly robust to Gaussian noise (F1=1.0) but faces challenges with raw, heavy-tailed production residuals at low severities. Network events are detectable at moderate severity (0.5+), while Application latency anomalies require further signal processing (e.g., longer windows) to distinguish from background spikes.
+
+![Sensitivity Plot](output/sensitivity/sensitivity_plot.png)
     -   **Fragmentation**: Large network events (affecting >50% of agents) are sometimes split into multiple pure communities, which is a valid behavior for local community detection algorithms like Leiden.
 
 ## Code Review & Architecture
