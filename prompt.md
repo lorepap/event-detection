@@ -102,7 +102,7 @@ Implement and compare:
 | Step | Description |
 |------|--------------|
 | 1 | Summarize CESNET paper into `reports/notes_paper.md`. |
-| 2 | Write `data/download_cesnet.py` to fetch and verify dataset. |
+| 2 | Write `datasets/cesnet/download.py` to fetch and verify dataset. |
 | 3 | Write `data/prepare_cesnet.py` for preprocessing and feature extraction. |
 | 4 | Build `graphs.py` to create dynamic/multiplex graphs. |
 | 5 | Implement unsupervised detector (`unsupervised.py`). |

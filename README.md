@@ -4,7 +4,8 @@ This repository contains a modular machine-learning toolkit for detecting, valid
 
 ## Project Structure
 
-- `data/` – dataset download (`download_cesnet.py`) and preparation (`prepare_cesnet.py`) scripts.
+- `datasets/cesnet/` – CTTS24 dataset download (`download.py`) and preparation (`prepare.py`) scripts.
+- `datasets/ioda/` – IODA outage API client (`api.py`) and downloader (`download.py`).
 - `cesnet/` – core Python package:
   - `io.py`, `preprocess.py`, `features.py` for data ingestion and feature engineering.
   - `graphs.py`, `unsupervised.py` for dynamic graph building and community-based detection.
@@ -59,12 +60,46 @@ CTTS24_DOI=10.5281/zenodo.13382427 ./repro.sh
 ### Manual Control
 
 ```bash
-# Download raw data (under data/raw/ctts24/)
-python data/download_cesnet.py --doi 10.5281/zenodo.13382427
+# Download raw data (under data/cesnet/raw/ctts24/)
+python datasets/cesnet/download.py --doi 10.5281/zenodo.13382427
 
-# Prepare dataset (creates data/processed/*)
-python data/prepare_cesnet.py --aggregation 10min --entity-level ip
+# Prepare dataset (creates data/cesnet/processed/*)
+python datasets/cesnet/prepare.py --aggregation 10min --entity-level ip
 
+```
+
+## IODA Outage Data
+
+Use the IODA integration to fetch labelled outage events and associated signals via the public API.
+
+```bash
+# List available datasources (prints JSON to stdout)
+python datasets/ioda/download.py datasources
+
+# Fetch raw signals for multiple datasources over a time window
+python datasets/ioda/download.py signals-raw country US 2024-01-01 2024-01-02 \
+  --output-dir data/ioda/raw
+
+# Fetch event-aligned signals (optional event IDs can be supplied with --event-id)
+python datasets/ioda/download.py signals-events country US 2024-01-01 2024-01-02 \
+  --output-dir data/ioda/raw
+
+# Download outage event metadata for the same window
+python datasets/ioda/download.py events 2024-01-01 2024-01-02 \
+  --entity-type country --entity-code US --output-dir data/ioda/raw/outages
+
+# Summarise outages for an ASN
+python datasets/ioda/download.py summary 2024-01-01 2024-01-02 \
+  --entity-type asn --entity-code 3356 --output-dir data/ioda/raw/outages
+
+# Build per-ASN modelling tables (signals + event labels)
+python datasets/ioda/prepare.py 2024-01-01 2024-01-07 --output-root data/ioda/processed
+```
+
+Signals are written beneath `data/ioda/raw/signals/` (separated into `raw/` and `events/` directories) while outage metadata is collected under `data/ioda/raw/outages/`.
+
+
+```bash
 # Run experiment with default config
 python experiments/run.py --config experiments/configs/default.yaml
 ```
@@ -82,10 +117,10 @@ Tests cover feature generation, graph construction, community detection, supervi
 
 Running `experiments/run.py` or `repro.sh` produces:
 
-- Processed metrics/features in `data/processed/`.
+- Processed metrics/features in `data/cesnet/processed/`.
 - Incident manifests (`reports/tables/incidents.csv` or JSON).
 - Figures (PR curves, latency histograms, SHAP summaries) in `reports/figures/`.
-- Run manifest summarizing metrics and artifacts (`data/processed/run_manifest.json`).
+- Run manifest summarizing metrics and artifacts (`data/cesnet/processed/run_manifest.json`).
 
 ## Configuration & Customization
 
@@ -104,7 +139,7 @@ Running `experiments/run.py` or `repro.sh` produces:
 - Use `notebooks/cesnet_eda.ipynb` to explore processed data (requires Jupyter).
 - Apply `pytest -k <pattern>` for targeted tests during development.
 - For large downloads, ensure sufficient disk space; archives can be tens of GB.
-- The downloader auto-extracts archives and retries on transient HTTP errors; see `data/download_cesnet.py` for options.
+- The downloader auto-extracts archives and retries on transient HTTP errors; see `datasets/cesnet/download.py` for options.
 
 ## License & Citation
 
@@ -112,4 +147,3 @@ Running `experiments/run.py` or `repro.sh` produces:
 - Adapt license and citation details as appropriate for your project.
 
 Happy experimenting!
-

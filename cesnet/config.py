@@ -9,10 +9,10 @@ from typing import Iterable, Optional, Sequence
 
 @dataclass(slots=True)
 class PathsConfig:
-    raw_root: Path = Path("data/raw/ctts24")
-    processed_root: Path = Path("data/processed")
-    interim_root: Path = Path("data/interim")
-    models_root: Path = Path("data/models")
+    raw_root: Path = Path("data/cesnet/raw/ctts24")
+    processed_root: Path = Path("data/cesnet/processed")
+    interim_root: Path = Path("data/cesnet/interim")
+    models_root: Path = Path("data/cesnet/models")
     figures_root: Path = Path("reports/figures")
     incidents_output: Path = Path("reports/tables/incidents.csv")
 
@@ -111,4 +111,3 @@ class PipelineConfig:
     baselines: BaselineConfig = field(default_factory=BaselineConfig)
     evaluation: EvaluationConfig = field(default_factory=EvaluationConfig)
     visualization: VisualizationConfig = field(default_factory=VisualizationConfig)
-

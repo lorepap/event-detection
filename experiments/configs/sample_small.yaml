@@ -1,0 +1,76 @@
+# Overrides for running the pipeline on the prepared sample slice.
+seed: 1337
+
+dataset:
+  aggregation: "10min"
+  entity_level: "ip"
+  max_entities: 100
+  start_timestamp: "2023-10-09T00:00:00+00:00"
+  end_timestamp: "2023-11-09T00:00:00+00:00"
+  sample_stride: 1
+  dropna_threshold: 0.3
+  imputation: "forward_fill"
+  seasonal_period: 144
+
+features:
+  windows: [6, 12]
+  include_deltas: true
+  include_pct_change: true
+  include_zscore: true
+  include_stl_residual: false
+  stl_period: 144
+  robust_scaler: true
+  clip_zscore: 4.0
+
+graph:
+  similarity: "cosine"
+  window: 6
+  top_k: 5
+  similarity_threshold: 0.6
+  multiplex: false
+  weight_aggregation: "mean"
+
+detector:
+  community_algorithm: "louvain"
+  resolution: 1.0
+  min_community_size: 3
+  edge_density_weight: 0.5
+  zscore_weight: 0.5
+  spectral_weight: 0.2
+  incident_min_duration: 2
+  incident_merge_iou: 0.4
+
+supervised:
+  model: "logistic"
+  max_depth: 3
+  learning_rate: 0.1
+  n_estimators: 50
+  subsample: 0.8
+  colsample_bytree: 0.8
+  class_weight: "balanced"
+  calibration: false
+  shap_background_samples: 64
+
+baselines:
+  unsupervised: []
+  supervised: []
+  forecasting: []
+
+evaluation:
+  metrics: ["f1", "precision", "recall"]
+  pr_curve: false
+  latency_benchmark:
+    enabled: false
+    batch_size: 500
+    horizon_minutes: 60
+    target_seconds: 10
+
+visualization:
+  timeline: false
+  community_heatmap: false
+  shap_summary: false
+  latency_histogram: false
+
+logging:
+  level: "INFO"
+  file: "reports/cesnet_pipeline_sample.log"

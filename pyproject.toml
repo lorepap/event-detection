@@ -17,7 +17,8 @@ dependencies = [
   "matplotlib>=3.7",
   "pyyaml>=6.0",
   "pyarrow>=13.0",
-  "tqdm>=4.65"
+  "tqdm>=4.65",
+  "requests>=2.31"
 ]
 [project.optional-dependencies]
 extras = ["xgboost>=1.7", "shap>=0.41", "pyod>=1.0", "prophet>=1.1", "pykalman>=0.9"]

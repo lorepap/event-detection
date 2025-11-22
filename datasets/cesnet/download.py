@@ -2,7 +2,7 @@
 Download utility for the CESNET-TimeSeries24 (CTTS24) dataset hosted on Zenodo.
 
 The script resolves a DOI or explicit record ID, enumerates all files exposed by
-the Zenodo REST API, streams them to the local ``data/raw`` directory, and, when
+the Zenodo REST API, streams them to the local ``data/cesnet/raw`` directory, and, when
 checksums are provided, verifies file integrity. A manifest is written to assist
 with reproducibility and provenance tracking.
 """
@@ -36,7 +36,7 @@ class DownloadConfig:
     doi: Optional[str] = None
     record_id: Optional[str] = None
     access_token: Optional[str] = None
-    raw_root: Path = Path("data/raw/ctts24")
+    raw_root: Path = Path("data/cesnet/raw/ctts24")
     target_version: Optional[str] = None
     chunk_size: int = 1048576  # 1 MiB
     max_retries: int = 3
@@ -298,7 +298,7 @@ def parse_args(argv: Optional[Iterable[str]] = None) -> argparse.Namespace:
     parser.add_argument("--doi", type=str, help="Zenodo DOI (e.g., 10.5281/zenodo.xxxxx).")
     parser.add_argument("--record-id", type=str, help="Zenodo record ID (overrides DOI lookup).")
     parser.add_argument("--access-token", type=str, default=None, help="Zenodo access token if required.")
-    parser.add_argument("--raw-root", type=Path, default=Path("data/raw/ctts24"), help="Directory to store raw files.")
+    parser.add_argument("--raw-root", type=Path, default=Path("data/cesnet/raw/ctts24"), help="Directory to store raw files.")
     parser.add_argument("--target-version", type=str, default=None, help="Specific record version tag to download.")
     parser.add_argument("--chunk-size", type=int, default=1048576, help="Download chunk size in bytes.")
     parser.add_argument("--max-retries", type=int, default=3, help="Number of retries per file.")

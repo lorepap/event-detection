@@ -31,9 +31,9 @@ LOGGER = logging.getLogger("cesnet.prepare")
 class PrepareConfig:
     """Configuration options controlling dataset materialization."""
 
-    raw_root: Path = Path("data/raw/ctts24")
-    processed_root: Path = Path("data/processed")
-    interim_root: Path = Path("data/interim")
+    raw_root: Path = Path("data/cesnet/raw/ctts24")
+    processed_root: Path = Path("data/cesnet/processed")
+    interim_root: Path = Path("data/cesnet/interim")
     aggregation: str = "10min"  # 10min, hourly, daily
     entity_level: str = "ip"  # ip, subnet, institution
     max_entities: Optional[int] = 5000
@@ -74,9 +74,9 @@ def build_output_paths(config: PrepareConfig) -> tuple[Path, Path]:
 def parse_args(argv: Optional[Iterable[str]] = None) -> argparse.Namespace:
     """Parse command-line arguments into a namespace."""
     parser = argparse.ArgumentParser(description="Prepare CESNET-TimeSeries24 dataset.")
-    parser.add_argument("--raw-root", type=Path, default=Path("data/raw/ctts24"), help="Root directory with downloaded raw files.")
-    parser.add_argument("--processed-root", type=Path, default=Path("data/processed"), help="Directory to store processed parquet outputs.")
-    parser.add_argument("--interim-root", type=Path, default=Path("data/interim"), help="Directory for intermediate artifacts.")
+    parser.add_argument("--raw-root", type=Path, default=Path("data/cesnet/raw/ctts24"), help="Root directory with downloaded raw files.")
+    parser.add_argument("--processed-root", type=Path, default=Path("data/cesnet/processed"), help="Directory to store processed parquet outputs.")
+    parser.add_argument("--interim-root", type=Path, default=Path("data/cesnet/interim"), help="Directory for intermediate artifacts.")
     parser.add_argument("--aggregation", type=str, default="10min", choices=["10min", "hourly", "daily"], help="Temporal aggregation level.")
     parser.add_argument("--entity-level", type=str, default="ip", choices=["ip", "subnet", "institution"], help="Entity granularity to materialize.")
     parser.add_argument("--max-entities", type=int, default=5000, help="Maximum number of entities to load.")
@@ -155,7 +155,19 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     metrics_df = cpp.impute(metrics_df, strategy=config.imputation, seasonal_period=config.seasonal_period)
     LOGGER.info("Completed preprocessing using strategy=%s", config.imputation)
 
+    if config.start_timestamp or config.end_timestamp:
+        metrics_df = metrics_df.loc[config.start_timestamp:config.end_timestamp]
+        LOGGER.info(
+            "Trimmed metrics to requested window (%s → %s); %d rows remain.",
+            config.start_timestamp,
+            config.end_timestamp,
+            len(metrics_df),
+        )
+
     metrics_path, features_path = build_output_paths(config)
+    if metrics_df.attrs:
+        # Drop large pandas attrs (e.g., gap masks) that break parquet metadata serialization.
+        metrics_df.attrs.clear()
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
     LOGGER.info("Writing metrics parquet to %s", metrics_path)
     metrics_df.to_parquet(metrics_path, engine="pyarrow")
@@ -176,6 +188,9 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
             entity_index=entity_index,
         )
         LOGGER.info("Writing features parquet to %s", features_path)
+        if features_df.attrs:
+            # Clear attrs that stash pandas objects incompatible with parquet metadata.
+            features_df.attrs.clear()
         features_df.to_parquet(features_path, engine="pyarrow")
 
     manifest = {
@@ -211,4 +226,3 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-

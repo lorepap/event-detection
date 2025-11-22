@@ -1,12 +1,12 @@
 # Main experiment configuration for CESNET incident detection.
 seed: 1337
 paths:
-  raw_root: data/raw/ctts24
-  processed_root: data/processed
-  interim_root: data/interim
+  raw_root: data/cesnet/raw/ctts24
+  processed_root: data/cesnet/processed
+  interim_root: data/cesnet/interim
   incidents_output: reports/tables/incidents.csv
   figures_root: reports/figures
-  models_root: data/models
+  models_root: data/cesnet/models
 
 dataset:
   aggregation: "10min"            # options: 10min, hourly, daily
@@ -81,4 +81,3 @@ visualization:
 logging:
   level: "INFO"
   file: "reports/cesnet_pipeline.log"
-

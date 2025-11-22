@@ -39,7 +39,7 @@ These notes summarize the key takeaways from the CESNET-TimeSeries24 dataset pap
 ## Download Checklist
 1. Resolve the DOI from the paper to the active Zenodo record and log the resolved URL.
 2. Fetch metadata via the Zenodo API to list all files and expected checksums.
-3. Download into `data/raw/ctts24/<version>/` maintaining directory hierarchy.
+3. Download into `data/cesnet/raw/ctts24/<version>/` maintaining directory hierarchy.
 4. Verify SHA256 for every file using the provided checksum manifest.
 5. Store a JSON manifest capturing download timestamp, byte counts, and hash verification status.
 
@@ -47,5 +47,4 @@ These notes summarize the key takeaways from the CESNET-TimeSeries24 dataset pap
 - Join metric shards with the canonical timestamp table and the weekend/holiday annotations.
 - Standardize timestamps to UTC and enforce a continuous 10-minute grid; annotate missing slices explicitly.
 - Preserve entity metadata for downstream interpretability (institution, location, role).
-- Materialize curated subsets (e.g., 5k IPs) to `data/processed/` for rapid experimentation while keeping config files that reproduce the selection.
-
+- Materialize curated subsets (e.g., 5k IPs) to `data/cesnet/processed/` for rapid experimentation while keeping config files that reproduce the selection.
